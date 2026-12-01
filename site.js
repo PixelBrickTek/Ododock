@@ -1,418 +1,225 @@
 "use strict";
 (() => {
-  const menuToggle = document.querySelector("[data-menu-toggle]");
-  const mobileNav = document.querySelector("#mobile-nav");
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+  const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value));
+  const smooth = value => { value = clamp(value); return value * value * (3 - 2 * value); };
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+
+  const film = $("[data-hero-video]");
+  const filmToggle = $("[data-film-toggle]");
+  let filmPausedByUser = reduced.matches || Boolean(navigator.connection?.saveData);
+  let filmVisible = true;
+  const canPlayFilm = () => !filmPausedByUser && filmVisible && !document.hidden && !$(".art-viewer[open]");
+  const updateFilmControl = () => {
+    if (!film || !filmToggle) return;
+    const paused = film.paused;
+    filmToggle.dataset.paused = String(paused);
+    filmToggle.setAttribute("aria-label", paused ? "Play background video" : "Pause background video");
+    $("[data-film-label]", filmToggle).textContent = paused ? "Play video" : "Pause video";
+  };
+  const syncFilm = () => {
+    if (!film) return;
+    if (!canPlayFilm()) { film.pause(); return; }
+    const source = $("source", film);
+    if (!source.hasAttribute("src")) { source.src = source.dataset.src; film.load(); }
+    const playback = film.play();
+    if (playback) playback.then(() => { if (!canPlayFilm()) film.pause(); }).catch(updateFilmControl);
+  };
+  if (film && filmToggle) {
+    film.muted = true;
+    filmToggle.hidden = false;
+    film.addEventListener("play", updateFilmControl);
+    film.addEventListener("pause", updateFilmControl);
+    film.addEventListener("error", () => { filmToggle.hidden = true; });
+    filmToggle.addEventListener("click", () => { filmPausedByUser = !film.paused; syncFilm(); });
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver(entries => {
+        filmVisible = entries[0].isIntersecting;
+        syncFilm();
+      }, { threshold: 0 }).observe(film.closest(".hero"));
+    }
+    document.addEventListener("visibilitychange", syncFilm);
+    reduced.addEventListener("change", () => { filmPausedByUser = reduced.matches; syncFilm(); });
+    syncFilm();
+  }
+
+  const menu = $("#mobile-nav");
+  const menuToggle = $("[data-menu-toggle]");
   const closeMenu = () => {
+    if (menu) menu.hidden = true;
     menuToggle?.setAttribute("aria-expanded", "false");
     menuToggle?.setAttribute("aria-label", "Open menu");
-    if (mobileNav) mobileNav.hidden = true;
   };
   menuToggle?.addEventListener("click", () => {
     const open = menuToggle.getAttribute("aria-expanded") !== "true";
+    if (menu) menu.hidden = !open;
     menuToggle.setAttribute("aria-expanded", String(open));
     menuToggle.setAttribute("aria-label", open ? "Close menu" : "Open menu");
-    mobileNav.hidden = !open;
   });
-  mobileNav
-    ?.querySelectorAll("a")
-    .forEach((a) => a.addEventListener("click", closeMenu));
-  document.addEventListener("keydown", (event) => {
-    if (
-      event.key === "Escape" &&
-      menuToggle?.getAttribute("aria-expanded") === "true"
-    ) {
+  $$("a", menu || document.createElement("nav")).forEach(link => link.addEventListener("click", closeMenu));
+  document.addEventListener("click", event => {
+    if (!menu?.contains(event.target) && !menuToggle?.contains(event.target)) closeMenu();
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && menuToggle?.getAttribute("aria-expanded") === "true") {
       closeMenu();
       menuToggle.focus();
     }
   });
-  document.addEventListener("click", (event) => {
-    if (
-      !mobileNav?.contains(event.target) &&
-      !menuToggle?.contains(event.target)
-    )
-      closeMenu();
-  });
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const video = document.querySelector("[data-hero-video]");
-  const filmToggle = document.querySelector("[data-film-toggle]");
-  let manuallyPaused =
-    reducedMotion.matches || Boolean(navigator.connection?.saveData);
-  let heroVisible = true;
-  const updateFilmControl = () => {
-    if (!filmToggle) return;
-    const paused = video.paused;
-    filmToggle.setAttribute(
-      "aria-label",
-      paused ? "Play background video" : "Pause background video",
-    );
-    filmToggle.querySelector("[data-film-label]").textContent = paused
-      ? "Play motion"
-      : "Pause motion";
-    filmToggle.querySelector("[data-film-symbol]").textContent = paused
-      ? "▷"
-      : "Ⅱ";
-  };
-  const playFilm = async () => {
-    if (!video || document.hidden || !heroVisible || document.querySelector(".art-viewer[open]")) return;
-    const source = video.querySelector("source");
-    if (!source.hasAttribute("src")) {
-      source.src = source.dataset.src;
-      video.load();
-    }
-    try {
-      await video.play();
-    } catch {
-      updateFilmControl();
-    }
-  };
-  if (video && filmToggle) {
-    filmToggle.hidden = false;
-    video.addEventListener("play", updateFilmControl);
-    video.addEventListener("pause", updateFilmControl);
-    filmToggle.addEventListener("click", () => {
-      manuallyPaused = !video.paused;
-      if (manuallyPaused) video.pause();
-      else playFilm();
-    });
-    if (!manuallyPaused) playFilm();
-    new IntersectionObserver(
-      (entries) => {
-        heroVisible = entries[0].isIntersecting;
-        if (!heroVisible) video.pause();
-        else if (!manuallyPaused) playFilm();
-      },
-      { threshold: 0 },
-    ).observe(video.closest(".hero"));
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) video.pause();
-      else if (!manuallyPaused) playFilm();
-    });
-    reducedMotion.addEventListener("change", (event) => {
-      manuallyPaused = event.matches;
-      if (manuallyPaused) video.pause();
-      else playFilm();
-    });
-  }
-
-  // Native tabs: all sky effects can be reached with a keyboard.
-  const weatherTabs = [...document.querySelectorAll("[data-weather]")];
-  const selectWeather = (tab) => {
-    weatherTabs.forEach((item) => {
-      const selected = item === tab;
-      item.setAttribute("aria-selected", String(selected));
-      item.tabIndex = selected ? 0 : -1;
-      document.getElementById(item.getAttribute("aria-controls")).hidden =
-        !selected;
-    });
-    document.querySelector(".weather-study").dataset.sky = tab.dataset.weather;
-  };
-  weatherTabs.forEach((tab, index) => {
-    tab.addEventListener("click", () => selectWeather(tab));
-    tab.addEventListener("keydown", (event) => {
-      let next;
-      if (event.key === "ArrowRight") next = (index + 1) % weatherTabs.length;
-      if (event.key === "ArrowLeft")
-        next = (index + weatherTabs.length - 1) % weatherTabs.length;
-      if (event.key === "Home") next = 0;
-      if (event.key === "End") next = weatherTabs.length - 1;
-      if (next === undefined) return;
-      event.preventDefault();
-      weatherTabs[next].focus();
-      selectWeather(weatherTabs[next]);
-    });
-  });
 
   const works = [
-{"key": "cloud", "title": "Clouds and blue sky", "alt": "Clouds and blue sky with weather and a calendar on an iPhone lock screen"},
-{"key": "forest", "title": "Forest and water", "alt": "A forest and lake with weather and a calendar on an iPhone lock screen"},
-{"key": "tide", "title": "Sunlight on the sea", "alt": "Sunlight on ocean waves with weather and a calendar on an iPhone lock screen"},
-{"key": "branch", "title": "Branches in the sky", "alt": "Delicate branches against a blue sky on an iPhone lock screen"},
-{"key": "starlight", "title": "Under the stars", "alt": "A starry mountain landscape with moon and weather on an iPhone lock screen"},
-    {
-      key: "clear",
-      title: "A clear beginning",
-      alt: "Clear sky, weather and calendar",
-    },
-    {
-      key: "fog",
-      title: "A softer kind of day",
-      alt: "Fog over a blue sky, with weather and calendar",
-    },
-    {
-      key: "rain",
-      title: "A change in the air",
-      alt: "Rain over a blue sky, with an hourly precipitation graph",
-    },
-    {
-      key: "snow",
-      title: "A quieter world",
-      alt: "Snow over a blue sky, with weather and a precipitation graph",
-    },
-    {
-      key: "moon",
-      title: "After the light fades",
-      alt: "Moonlight, current weather and trending topics",
-    },
-    {
-      key: "storm",
-      title: "An evening downpour",
-      alt: "Heavy rain, moonlight and detailed precipitation information",
-    },
-    {
-      key: "alpine-rain",
-      title: "A different perspective",
-      alt: "An alpine lake in the rain, with weather and calendar",
-    },
-    {
-      key: "alpine",
-      title: "Outside, brought closer",
-      alt: "An alpine lake, current weather, calendar and wind information",
-    },
+    ["forest", "Forest & water"], ["woodland", "Among the trees"], ["branch", "A little blue sky"],
+    ["tide", "Chasing the light"], ["starlight", "Under the stars"], ["year", "Every day counts"],
+    ["clear", "A clear beginning"], ["fog", "A softer kind of day"], ["rain", "A change in the air"],
+    ["snow", "A quieter world"], ["moon", "After the light fades"], ["storm", "An evening downpour"],
+    ["alpine", "Outside, brought closer"], ["alpine-rain", "A different atmosphere"], ["editor", "Your personal composition"]
   ];
-  const viewer = document.querySelector(".art-viewer");
+  const viewer = $(".art-viewer");
   if (viewer && typeof viewer.showModal === "function") {
-    const viewerImage = viewer.querySelector("[data-viewer-image]");
-    const viewerCount = viewer.querySelector("[data-viewer-count]");
-    const viewerFigure = viewerImage.closest("figure");
-    const thumbnails = document.createElement("div");
-    thumbnails.className = "viewer-thumbs";
-    thumbnails.setAttribute("role", "group");
-    thumbnails.setAttribute("aria-label", "Choose a wallpaper");
-    viewer.append(thumbnails);
-    let activeWork = 0;
+    const image = $("[data-viewer-image]", viewer);
+    const figure = $(".viewer-figure", viewer);
+    let active = 0;
     let opener;
-    let suppressZoom = false;
-    const setZoom = (zoomed) => {
-      viewer.classList.toggle("is-zoomed", zoomed);
-      viewerImage.setAttribute("aria-pressed", String(zoomed));
-      viewerImage.setAttribute("aria-label", works[activeWork].alt + (zoomed ? ". Zoom out" : ". Zoom in"));
-      viewerFigure.scrollTop = 0;
-      viewerFigure.scrollLeft = 0;
+    let swipe;
+    let suppressClick = false;
+    const setZoom = value => {
+      viewer.classList.toggle("is-zoomed", value);
+      image.setAttribute("aria-pressed", String(value));
+      image.setAttribute("aria-label", value ? "Zoom out of wallpaper" : "Zoom in on wallpaper");
+      figure.scrollTop = 0;
+      figure.scrollLeft = 0;
     };
-    viewerImage.tabIndex = 0;
-    viewerImage.setAttribute("role", "button");
-    const toggleZoom = () => {
-      if (suppressZoom) return;
+    const show = index => {
+      active = (index + works.length) % works.length;
+      const [key, title] = works[active];
+      image.src = `assets/screens/${key}.webp`;
+      image.alt = title + " — ODODOCK wallpaper";
+      image.width = key === "year" ? 1284 : 1179;
+      image.height = key === "year" ? 2778 : 2556;
+      $("[data-viewer-title]", viewer).textContent = title;
+      $("[data-viewer-count]", viewer).textContent = `${active + 1} / ${works.length}`;
+      setZoom(false);
+    };
+    $$("[data-view]").forEach(button => button.addEventListener("click", () => {
+      opener = button;
+      const index = works.findIndex(([key]) => key === button.dataset.view);
+      show(index < 0 ? 0 : index);
+      viewer.showModal();
+      document.body.classList.add("viewer-open");
+      syncFilm();
+    }));
+    $("[data-viewer-close]", viewer).addEventListener("click", () => viewer.close());
+    $("[data-viewer-prev]", viewer).addEventListener("click", () => show(active - 1));
+    $("[data-viewer-next]", viewer).addEventListener("click", () => show(active + 1));
+    viewer.addEventListener("click", event => { if (event.target === viewer) viewer.close(); });
+    viewer.addEventListener("keydown", event => {
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        show(active + (event.key === "ArrowRight" ? 1 : -1));
+      }
+    });
+    image.addEventListener("click", () => {
+      if (suppressClick) { suppressClick = false; return; }
       setZoom(!viewer.classList.contains("is-zoomed"));
-    };
-    viewerImage.addEventListener("click", toggleZoom);
-    viewerImage.addEventListener("keydown", (event) => {
+    });
+    image.addEventListener("keydown", event => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        toggleZoom();
+        setZoom(!viewer.classList.contains("is-zoomed"));
       }
     });
-    const showWork = (index) => {
-      activeWork = (index + works.length) % works.length;
-      const work = works[activeWork];
-      viewerImage.src = "assets/" + work.key + ".webp";
-      viewerImage.alt = work.alt;
-      viewerImage.width = activeWork < 5 ? 1179 : 1080;
-      viewerImage.height = activeWork < 5 ? 2556 : 2341;
-      viewerCount.textContent =
-        String(activeWork + 1).padStart(2, "0") + " / " + String(works.length).padStart(2, "0");
-      setZoom(false);
-      [...thumbnails.children].forEach((button, thumbnailIndex) => {
-        button.setAttribute("aria-current", String(thumbnailIndex === activeWork));
-      });
-    };
-    works.forEach((work, index) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.setAttribute("aria-label", "View wallpaper: " + work.title);
-      const img = document.createElement("img");
-      img.src = "assets/" + work.key + "-small.webp";
-      img.alt = "";
-      img.width = 540;
-      img.height = 1171;
-      img.loading = "lazy";
-      button.append(img);
-      button.addEventListener("click", () => showWork(index));
-      thumbnails.append(button);
-    });
-    document
-      .querySelectorAll(
-        ".art-print img, .hero-art img, .hero-companion img, .detail-photo img, .weather-panel img",
-      )
-      .forEach((img) => {
-        const key = img
-          .getAttribute("src")
-          .split("/")
-          .pop()
-          .replace("-small", "")
-          .replace(".webp", "");
-        const index = works.findIndex((work) => work.key === key);
-        if (index === -1) return;
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "art-open";
-        button.setAttribute(
-          "aria-label",
-          "View wallpaper: " + works[index].title,
-        );
-        img.replaceWith(button);
-        button.append(img);
-        button.addEventListener("click", () => {
-          opener = button;
-          showWork(index);
-          viewer.showModal();
-          document.body.classList.add("viewer-open");
-          if (video) video.pause();
-          viewer.querySelector("[data-viewer-close]").focus();
-        });
-      });
-    viewer
-      .querySelector("[data-viewer-close]")
-      .addEventListener("click", () => viewer.close());
-    viewer
-      .querySelector("[data-viewer-prev]")
-      .addEventListener("click", () => showWork(activeWork - 1));
-    viewer
-      .querySelector("[data-viewer-next]")
-      .addEventListener("click", () => showWork(activeWork + 1));
-    viewer.addEventListener("keydown", (event) => {
-      if (!viewer.classList.contains("is-zoomed") && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
-        event.preventDefault();
-        showWork(activeWork + (event.key === "ArrowRight" ? 1 : -1));
-      }
-    });
-    let touchStartX;
-    let touchStartY;
-    viewerImage.addEventListener(
-      "touchstart",
-      (event) => {
-        suppressZoom = false;
-        touchStartX = undefined;
-        if (event.touches.length !== 1) return;
-        touchStartX = event.touches[0].clientX;
-        touchStartY = event.touches[0].clientY;
-      },
-      { passive: true },
-    );
-    viewerImage.addEventListener(
-      "touchend",
-      (event) => {
-        if (touchStartX === undefined || !event.changedTouches.length) return;
-        const dx = event.changedTouches[0].clientX - touchStartX;
-        const dy = event.changedTouches[0].clientY - touchStartY;
-        suppressZoom = Math.abs(dx) > 10 || Math.abs(dy) > 10;
-        if (!viewer.classList.contains("is-zoomed") && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy))
-          showWork(activeWork + (dx < 0 ? 1 : -1));
-        touchStartX = undefined;
-      },
-      { passive: true },
-    );
+    image.addEventListener("touchstart", event => {
+      suppressClick = false;
+      swipe = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
+    }, { passive: true });
+    image.addEventListener("touchend", event => {
+      if (!swipe || !event.changedTouches.length) return;
+      const dx = event.changedTouches[0].clientX - swipe.x;
+      const dy = event.changedTouches[0].clientY - swipe.y;
+      suppressClick = Math.abs(dx) > 10 || Math.abs(dy) > 10;
+      if (!viewer.classList.contains("is-zoomed") && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) show(active + (dx < 0 ? 1 : -1));
+      swipe = null;
+    }, { passive: true });
     viewer.addEventListener("close", () => {
       setZoom(false);
       document.body.classList.remove("viewer-open");
+      syncFilm();
       opener?.focus({ preventScroll: true });
-      if (!manuallyPaused) playFilm();
     });
   }
-})();
 
-// Scroll-linked depth follows native scrolling and sleeps between scroll events.
-(() => {
-  const preference = matchMedia('(prefers-reduced-motion: reduce)');
-  const header = document.querySelector('[data-header]');
-  const progress = document.querySelector('.reading-progress');
-  const main = document.querySelector('main');
-  const targets = [
-    ...document.querySelectorAll('.collection h2, .collection-note, .art-print, .study-copy, .study-stage, .detail-visual, .details-copy, .how-heading, .section-top, .steps article, .privacy-note, .policy-hero, .policy-card section'),
-  ];
-  let revealObserver;
-  if ('IntersectionObserver' in window && !preference.matches) {
-    revealObserver = new IntersectionObserver(entries => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        entry.target.classList.add('is-revealed');
-        entry.target.classList.remove('reveal-pending');
-        revealObserver.unobserve(entry.target);
-      }
-    }, { threshold: .07, rootMargin: '0px 0px -22px 0px' });
-    for (const element of targets) {
-      element.classList.add('reveal-pending', 'reveal-ready');
-      if (element.matches('.steps article')) {
-        element.style.setProperty('--reveal-delay', `${[...element.parentElement.children].indexOf(element) * 90}ms`);
-      }
-      revealObserver.observe(element);
-    }
-  }
-
-  const drifts = [
-    ['.hero-art', -65], ['.hero-companion', 42],
-    ['.print-cloud', 40], ['.print-forest', 8], ['.print-tide', -36],
-    ['.print-branch', 8], ['.print-starlight', 40],
-    ['.study-stage', -28], ['.detail-photo', -35],
-  ].flatMap(([selector, amount]) => {
-    const element = document.querySelector(selector);
-    return element ? [{ element, section: element.closest('section'), amount, value: 0, top: 0, height: 1 }] : [];
+  const weatherTabs = $$("[data-weather]");
+  const weatherCopy = {
+    clear: ["Clear sky with weather and calendar", "Sunshine and current conditions."],
+    fog: ["The same photograph softened by fog", "Fog softens the same photograph."],
+    rain: ["Rain over a sky photograph with a precipitation graph", "Rain, with the precipitation forecast in view."],
+    snow: ["Snow over a sky photograph with weather information", "Snow, with the temperature and forecast."]
+  };
+  const selectWeather = tab => {
+    const key = tab.dataset.weather;
+    weatherTabs.forEach(item => { item.setAttribute("aria-selected", String(item === tab)); item.tabIndex = item === tab ? 0 : -1; });
+    $("[data-weather-section]").dataset.sky = key;
+    const image = $("[data-weather-image]");
+    image.src = `assets/screens/${key}-small.webp`;
+    image.alt = weatherCopy[key][0];
+    $("[data-weather-note]").textContent = weatherCopy[key][1];
+    $("#weather-preview").setAttribute("aria-labelledby", tab.id);
+    $("[data-weather-open]").dataset.view = key;
+    if (!reduced.matches && image.animate) image.animate([{ opacity: .35 }, { opacity: 1 }], { duration: 450, easing: "ease-out" });
+  };
+  weatherTabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => selectWeather(tab));
+    tab.addEventListener("keydown", event => {
+      let next;
+      if (event.key === "ArrowRight") next = (index + 1) % weatherTabs.length;
+      if (event.key === "ArrowLeft") next = (index + weatherTabs.length - 1) % weatherTabs.length;
+      if (event.key === "Home") next = 0;
+      if (event.key === "End") next = weatherTabs.length - 1;
+      if (next === undefined) return;
+      event.preventDefault(); weatherTabs[next].focus(); selectWeather(weatherTabs[next]);
+    });
   });
-  const links = [...document.querySelectorAll('.desktop-nav a[href^="#"]')];
-  const sections = links.map(link => ({ link, element: document.querySelector(link.getAttribute('href')), top: 0 }));
-  let viewportHeight = innerHeight;
-  let maxScroll = 1;
-  let frame = 0;
-  let needsMeasure = true;
-  const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 
-  function measure() {
-    viewportHeight = innerHeight;
-    maxScroll = Math.max(1, document.documentElement.scrollHeight - viewportHeight);
-    const positions = new Map();
-    for (const item of drifts) {
-      if (!positions.has(item.section)) {
-        const rect = item.section.getBoundingClientRect();
-        positions.set(item.section, { top: rect.top + scrollY, height: rect.height });
-      }
-      Object.assign(item, positions.get(item.section));
-    }
-    for (const item of sections) item.top = item.element.getBoundingClientRect().top + scrollY;
-    needsMeasure = false;
+  const reveals = $$(".reveal");
+  let observer;
+  if ("IntersectionObserver" in window && !reduced.matches) {
+    observer = new IntersectionObserver(entries => entries.forEach(entry => {
+      if (!entry.isIntersecting) return;
+      entry.target.classList.remove("is-pending");
+      entry.target.classList.add("is-visible");
+      observer.unobserve(entry.target);
+    }), { threshold: .06, rootMargin: "0px 0px -18px 0px" });
+    reveals.forEach(element => { element.classList.add("is-pending"); observer.observe(element); });
+    $$(".steps article").forEach((element, index) => element.style.setProperty("--reveal-delay", `${index * 90}ms`));
   }
-  function update() {
+  const header = $("[data-header]");
+  const rhythm = $("[data-rhythm]");
+  const links = $$(".desktop-nav a[href^='#']").map(link => ({ link, section: $(link.getAttribute("href")) })).filter(item => item.section);
+  let frame = 0;
+  const update = () => {
     frame = 0;
-    if (needsMeasure) measure();
     const y = scrollY;
-    header?.classList.toggle('is-scrolled', y > 24);
-    progress?.style.setProperty('--progress', clamp(y / maxScroll, 0, 1).toFixed(4));
+    const vh = innerHeight;
+    header?.classList.toggle("is-scrolled", y > 20);
+    if (rhythm) {
+      const travel = Math.max(1, rhythm.offsetHeight - $(".rhythm-sticky", rhythm).offsetHeight);
+      const phase = -rhythm.getBoundingClientRect().top / travel;
+      rhythm.style.setProperty("--night", String(reduced.matches ? 1 : smooth((phase - .12) / .74)));
+    }
     let active;
-    for (const item of sections) if (y + viewportHeight * .36 >= item.top) active = item;
-    for (const item of sections) item.link.classList.toggle('is-active', active === item);
-    let settling = false;
-    const smallScreen = innerWidth <= 760;
-    for (const item of drifts) {
-      if (y + viewportHeight < item.top - 100 || y > item.top + item.height + 100) continue;
-      const phase = clamp((y + viewportHeight * .5 - item.top - item.height * .5) / ((viewportHeight + item.height) * .5), -1, 1);
-      const target = preference.matches ? 0 : phase * item.amount * (smallScreen ? .35 : 1);
-      const difference = target - item.value;
-      item.value = Math.abs(difference) < .08 ? target : item.value + difference * .14;
-      item.element.style.setProperty('--drift', `${item.value.toFixed(2)}px`);
-      if (Math.abs(difference) > .08) settling = true;
-    }
-    if (settling && !document.hidden) frame = requestAnimationFrame(update);
-  }
-  function requestUpdate() { if (!frame && !document.hidden) frame = requestAnimationFrame(update); }
-  addEventListener('scroll', requestUpdate, { passive: true });
-  addEventListener('resize', () => {
-    needsMeasure = true;
-    if (innerWidth > 760) {
-      document.querySelector('#mobile-nav')?.setAttribute('hidden', '');
-      document.querySelector('[data-menu-toggle]')?.setAttribute('aria-expanded', 'false');
-      document.querySelector('[data-menu-toggle]')?.setAttribute('aria-label', 'Open menu');
-    }
-    requestUpdate();
-  }, { passive: true });
-  document.addEventListener('visibilitychange', requestUpdate);
-  if ('ResizeObserver' in window && main) new ResizeObserver(() => { needsMeasure = true; requestUpdate(); }).observe(main);
-  preference.addEventListener('change', () => {
-    if (preference.matches) {
-      revealObserver?.disconnect();
-      targets.forEach(element => {
-        element.classList.remove('reveal-pending');
-        element.classList.add('is-revealed');
-      });
-      drifts.forEach(item => { item.value = 0; item.element.style.setProperty('--drift','0px'); });
+    for (const item of links) if (item.section.getBoundingClientRect().top < vh * .4) active = item;
+    links.forEach(item => item.link.classList.toggle("is-active", item === active));
+  };
+  const requestUpdate = () => { if (!frame && !document.hidden) frame = requestAnimationFrame(update); };
+  addEventListener("scroll", requestUpdate, { passive: true });
+  addEventListener("resize", () => { if (innerWidth > 700) closeMenu(); requestUpdate(); }, { passive: true });
+  addEventListener("load", requestUpdate);
+  document.addEventListener("visibilitychange", requestUpdate);
+  reduced.addEventListener("change", () => {
+    if (reduced.matches) {
+      observer?.disconnect();
+      reveals.forEach(element => { element.classList.remove("is-pending"); element.classList.add("is-visible"); });
     }
     requestUpdate();
   });
